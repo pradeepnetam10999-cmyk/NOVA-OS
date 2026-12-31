@@ -20,7 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -134,9 +134,29 @@ fun NovaLauncherRoot(
     var drawerFocusSearch by remember { mutableStateOf(false) }
     var selectedAppMenu by remember { mutableStateOf<InstalledApp?>(null) }
     var launchingApp by remember { mutableStateOf<InstalledApp?>(null) }
+    var previewDurationMs by remember { mutableStateOf<Int?>(null) }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val scope = rememberCoroutineScope()
+
+    // Handle system Back button inside launcher cleanly without extra dependencies.
+    val lifecycleBack = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleBack, overlay, selectedAppMenu, previewDurationMs) {
+        val dispatcher = lifecycleBack?.onBackPressedDispatcher
+        val callback = object : androidx.activity.OnBackPressedCallback(
+            overlay != LauncherOverlay.NONE || selectedAppMenu != null || previewDurationMs != null
+        ) {
+            override fun handleOnBackPressed() {
+                when {
+                    previewDurationMs != null -> previewDurationMs = null
+                    selectedAppMenu != null -> selectedAppMenu = null
+                    overlay != LauncherOverlay.NONE -> overlay = LauncherOverlay.NONE
+                }
+            }
+        }
+        dispatcher?.addCallback(callback)
+        onDispose { callback.remove() }
+    }
 
     // Smooth closing/return animation when coming back to NOVA OS from an app.
     val returnScale = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -213,6 +233,7 @@ fun NovaLauncherRoot(
         // 2. Main horizontal pager (Home Screen <-> Telemetry Hub)
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = overlay == LauncherOverlay.NONE && launchingApp == null && previewDurationMs == null,
             modifier = Modifier.fillMaxSize()
         ) { page ->
             if (page == 0) {
@@ -336,6 +357,7 @@ fun NovaLauncherRoot(
                 onClearWallpaper = onClearWallpaper,
                 onPickApkFile = onPickApkFile,
                 onRequestDefaultHome = onRequestDefaultHome,
+                onPreviewAnimation = { dur -> previewDurationMs = dur },
                 onClose = { overlay = LauncherOverlay.NONE }
             )
         }
@@ -389,6 +411,30 @@ fun NovaLauncherRoot(
                 onFinished = {
                     launchingApp = null
                 }
+            )
+        }
+
+        // 8. Live Animation Preview Overlay triggered from Settings -> Appearance
+        previewDurationMs?.let { dur ->
+            val previewApp = remember {
+                InstalledApp(
+                    packageName = "com.novaos.launcher",
+                    activityName = "Preview",
+                    label = "NOVA OS Preview",
+                    category = AppCategory.SYSTEM,
+                    versionName = "1.3.0",
+                    isSystemApp = true,
+                    lastLaunchedMs = 0L,
+                    installTimeMs = 0L
+                )
+            }
+            AppLaunchTransitionOverlay(
+                app = previewApp,
+                accent = accent,
+                durationMs = dur,
+                appManager = appManager,
+                onCommitLaunch = {},
+                onFinished = { previewDurationMs = null }
             )
         }
     }
@@ -603,19 +649,38 @@ private fun NovaHomeScreen(
         } else 0
     } ?: 0
 
+    var dragX by remember { mutableFloatStateOf(0f) }
+    val minSwipePx = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(config.swipeUpAction, config.swipeDownAction) {
-                detectVerticalDragGestures(
-                    onDragStart = { dragAccumulator = 0f },
-                    onVerticalDrag = { _, dragAmount -> dragAccumulator += dragAmount },
+            .pointerInput(config.swipeUpAction, config.swipeDownAction, minSwipePx) {
+                detectDragGestures(
+                    onDragStart = {
+                        dragAccumulator = 0f
+                        dragX = 0f
+                    },
+                    onDragCancel = {
+                        dragAccumulator = 0f
+                        dragX = 0f
+                    },
+                    onDrag = { _, dragAmount ->
+                        dragX += dragAmount.x
+                        dragAccumulator += dragAmount.y
+                    },
                     onDragEnd = {
-                        when {
-                            dragAccumulator < -90f -> onGesture(config.swipeUpAction)
-                            dragAccumulator > 90f -> onGesture(config.swipeDownAction)
+                        val absY = kotlin.math.abs(dragAccumulator)
+                        val absX = kotlin.math.abs(dragX)
+                        // Strictly distinguish vertical swipe from click or horizontal page slide.
+                        if (absY >= minSwipePx && absY > absX * 1.75f) {
+                            when {
+                                dragAccumulator < 0f -> onGesture(config.swipeUpAction)
+                                dragAccumulator > 0f -> onGesture(config.swipeDownAction)
+                            }
                         }
                         dragAccumulator = 0f
+                        dragX = 0f
                     }
                 )
             }
@@ -1003,6 +1068,11 @@ private fun NovaAppDrawerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(if (config.amoledDark) NovaPalette.BgAmoled.copy(alpha = 0.96f) else NovaPalette.BgDark.copy(alpha = 0.96f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp)

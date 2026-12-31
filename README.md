@@ -23,15 +23,14 @@ Lightweight, futuristic Android Home Launcher written in Kotlin & Jetpack Compos
 - [Custom AOSP & Kernel Integration Blueprint (Tier B/C)](docs/AOSP_INTEGRATION.md)
 
 ## Prebuilt APK
-- **Release APK v1.2.0 (R8-minified, 1.3 MB):**
-  - Browse file: [`releases/NOVA-OS-v1.2.0-release.apk`](releases/NOVA-OS-v1.2.0-release.apk)
-  - Direct download: [Download NOVA-OS-v1.2.0-release.apk](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/raw/main/releases/NOVA-OS-v1.2.0-release.apk)
-  - Release notes: [GitHub Release v1.2.0](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/releases/tag/v1.2.0)
+- **Release APK v1.3.0 (R8-minified, 1.3 MB):**
+  - Browse file: [`releases/NOVA-OS-v1.3.0-release.apk`](releases/NOVA-OS-v1.3.0-release.apk)
+  - Direct download: [Download NOVA-OS-v1.3.0-release.apk](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/raw/main/releases/NOVA-OS-v1.3.0-release.apk)
+  - Release notes: [GitHub Release v1.3.0](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/releases/tag/v1.3.0)
 
-### What's New in v1.2.0
-- **1-Second App Open & Close Animations:** Smooth GPU-composited `1000 ms` launch overlay + return settle animation + matching Android XML activity transitions (configurable `Off / 0.3s / 0.6s / 1.0s` in Appearance).
-- **Wallpaper Studio:** 6 live gradient wallpaper presets, Gallery Image picker, System Wallpaper chooser, and Quick Actions shortcut.
-- **Separated Launcher vs. OS Settings:** Clean hub split into **Launcher Settings**, **OS & Virtual Hardware Settings**, and **OS System & Security**.
-- **Storage-Backed Swap & `.nvd` Block Engine:** Real icon spill/restore through `VirtualSwapStore` (with hit/miss/eviction metrics and restart key-recovery fix), read-only `LinuxProcZramBridge`, and real `.nvd` block R/W + CRC32 verification (`Test R/W`).
-- **Per-App Storage Stats & Maintenance JobService:** Real `StorageStatsManager` sizes (when Usage Access is granted) + idle/charging-only `NovaMaintenanceJobService` via `JobScheduler`.
-- **Imported-Only Default & Real Root Check:** Continues showing only imported APKs by default, with real `su`/Magisk/KernelSU/APatch verification (zero fake root).
+### What's New in v1.3.0
+- **Fixed Touch Fallthrough & Pager Conflict:** Overlays (`Settings`, `App Drawer`, `Launch Animation`) now block all background pointer events, and `HorizontalPager` scrolling is locked while any overlay is open.
+- **Fixed Click vs. Slide Separation:** Replaced the hypersensitive raw `90px` vertical drag with a density-independent `72.dp` threshold, vertical dominance check (`1.75×` over horizontal drag), and `onDragCancel` reset.
+- **System Back Navigation (`BackHandler`):** Pressing Android Back now steps cleanly from Settings subpage → Settings Hub → Home Screen.
+- **Fixed Animation Selector + Live Preview:** Enlarged `ChipSelectorRow` buttons to `44.dp` height with high-contrast selected fills and added a live **Preview Animation** button inside Settings → Appearance.
+- **Honest Android 8–15 Compatibility Note:** Explicitly states that NOVA OS is an Android Home Launcher APK (not a standalone OS/VM or root tool), supporting Android 8.0 (API 26) – Android 15 (API 35) apps via the host Android runtime.

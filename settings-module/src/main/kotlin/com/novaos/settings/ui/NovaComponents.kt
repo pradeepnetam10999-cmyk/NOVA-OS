@@ -422,22 +422,23 @@ fun ChipSelectorRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .height(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (selected) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
+                    .background(if (selected) accent else Color.White.copy(alpha = 0.07f))
                     .border(
                         1.dp,
                         if (selected) accent else NovaPalette.Border,
                         RoundedCornerShape(12.dp)
                     )
                     .clickable { onSelect(idx) }
-                    .padding(vertical = 9.dp, horizontal = 4.dp),
+                    .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     label,
-                    fontSize = 11.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) accent else NovaPalette.TextSecondary,
+                    color = if (selected) NovaPalette.BgAmoled else NovaPalette.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

@@ -86,16 +86,23 @@ fun NovaSettingsScreen(
     onClearWallpaper: () -> Unit,
     onPickApkFile: () -> Unit,
     onRequestDefaultHome: () -> Unit,
+    onPreviewAnimation: (Int) -> Unit = {},
     onClose: () -> Unit
 ) {
     val config by preferences.config.collectAsState()
     val accent = Color(config.accentPreset.primaryHex)
     var currentPage by remember(initialPage) { mutableStateOf(initialPage) }
 
+    // Consume all background taps/drags so gestures NEVER leak through to the Home Screen pager below.
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(if (config.amoledDark) NovaPalette.BgAmoled else NovaPalette.BgDark)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .statusBarsPadding()
     ) {
         // Top header bar
@@ -166,7 +173,8 @@ fun NovaSettingsScreen(
                     accent = accent,
                     preferences = preferences,
                     onPickWallpaper = onPickWallpaper,
-                    onClearWallpaper = onClearWallpaper
+                    onClearWallpaper = onClearWallpaper,
+                    onPreviewAnimation = onPreviewAnimation
                 )
                 SettingsPage.HOME_SCREEN -> HomeScreenPage(config, accent, preferences)
                 SettingsPage.APP_DRAWER -> AppDrawerPage(config, accent, preferences)
@@ -273,7 +281,8 @@ private fun AppearancePage(
     accent: Color,
     preferences: LauncherPreferences,
     onPickWallpaper: () -> Unit,
-    onClearWallpaper: () -> Unit
+    onClearWallpaper: () -> Unit,
+    onPreviewAnimation: (Int) -> Unit
 ) {
     val context = LocalContext.current
     val wallpaperPresets = listOf(
@@ -328,9 +337,10 @@ private fun AppearancePage(
             Text("App Opening & Closing Animation", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NovaPalette.TextPrimary)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Current: ${if (config.appTransitionDurationMs == 0) "Off" else "${"%.1f".format(config.appTransitionDurationMs / 1000f)} sec"} smooth launch & return transition",
+                "Selected: ${if (config.appTransitionDurationMs == 0) "Off" else "${"%.1f".format(config.appTransitionDurationMs / 1000f)} sec"} smooth launch & return transition",
                 fontSize = 12.sp,
-                color = NovaPalette.TextSecondary
+                color = accent,
+                fontWeight = FontWeight.Medium
             )
             Spacer(Modifier.height(10.dp))
             val durations = listOf(0, 300, 600, 1000)
@@ -339,6 +349,14 @@ private fun AppearancePage(
                 selectedIndex = durations.indexOf(config.appTransitionDurationMs).let { if (it >= 0) it else 3 },
                 accent = accent
             ) { idx -> preferences.update { it.copy(appTransitionDurationMs = durations[idx]) } }
+            Spacer(Modifier.height(10.dp))
+            PillButton(
+                text = if (config.appTransitionDurationMs == 0) "Animation is Off" else "Preview ${"%.1f".format(config.appTransitionDurationMs / 1000f)}s Animation",
+                accent = accent,
+                filled = false,
+                enabled = config.appTransitionDurationMs > 0,
+                modifier = Modifier.fillMaxWidth()
+            ) { onPreviewAnimation(config.appTransitionDurationMs) }
         }
 
         GlassCard {
@@ -598,6 +616,12 @@ private fun AboutNovaPage(accent: Color) {
                 "Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})",
                 fontSize = 12.sp,
                 color = NovaPalette.TextSecondary
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "App Compatibility: Android 8.0 (API 26) – Android 15 (API 35). Runs Android 9+ apps via your device's own Android runtime — not an isolated VM or standalone OS.",
+                fontSize = 11.5.sp,
+                color = accent
             )
         }
 
