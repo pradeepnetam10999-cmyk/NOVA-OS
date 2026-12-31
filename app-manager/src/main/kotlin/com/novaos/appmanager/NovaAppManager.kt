@@ -2,6 +2,7 @@ package com.novaos.appmanager
 
 import android.app.AppOpsManager
 import android.app.role.RoleManager
+import android.app.usage.StorageStatsManager
 import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
@@ -11,6 +12,7 @@ import android.content.pm.LauncherApps
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -20,9 +22,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
+import android.os.storage.StorageManager
 import android.provider.Settings
 import android.util.LruCache
 import androidx.core.content.FileProvider
+import com.novaos.launcher.core.aosp.StorageSwapSink
+import java.io.ByteArrayOutputStream
 import com.novaos.launcher.core.model.AppCategory
 import com.novaos.launcher.core.model.CapabilityDescriptor
 import com.novaos.launcher.core.model.CapabilityTier
@@ -100,10 +105,18 @@ class AndroidRuntimeEnvironment : AppExecutionEnvironment {
  * Manages installed app discovery, bounded icon caching, categories, recent usage,
  * and SAF -> FileProvider -> Android Package Installer APK import flow.
  */
+data class AppStorageInfo(
+    val appBytes: Long,
+    val dataBytes: Long,
+    val cacheBytes: Long,
+    val totalBytes: Long
+)
+
 class NovaAppManager(
     context: Context,
     private val preferences: LauncherPreferences,
-    private val executionEnv: AppExecutionEnvironment = AndroidRuntimeEnvironment()
+    private val executionEnv: AppExecutionEnvironment = AndroidRuntimeEnvironment(),
+    private val swapSink: StorageSwapSink? = null
 ) {
     private val appContext = context.applicationContext
     private val pm: PackageManager = appContext.packageManager
@@ -210,10 +223,52 @@ class NovaAppManager(
 
     suspend fun loadIconBitmap(packageName: String, sizePx: Int = 128): Bitmap? = withContext(Dispatchers.IO) {
         iconCache.get(packageName)?.let { return@withContext it }
+        val swapKey = "icon_$packageName"
+        // Try restoring compressed launcher icon snapshot from device storage swap pool first.
+        swapSink?.read(swapKey)?.let { bytes ->
+            val decoded = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+            if (decoded != null) {
+                iconCache.put(packageName, decoded)
+                return@withContext decoded
+            }
+        }
         val drawable = runCatching { pm.getApplicationIcon(packageName) }.getOrNull() ?: return@withContext null
         val bitmap = drawableToBitmap(drawable, sizePx.coerceIn(64, 192))
         iconCache.put(packageName, bitmap)
+        // Spill compressed PNG copy into VirtualSwapStore on device storage.
+        swapSink?.let { sink ->
+            runCatching {
+                val out = ByteArrayOutputStream(4096)
+                bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
+                sink.write(swapKey, out.toByteArray())
+            }
+        }
         bitmap
+    }
+
+    /**
+     * Queries real per-app APK, data, and cache sizes using Android's StorageStatsManager.
+     * Requires the user to grant optional Usage Access permission.
+     */
+    suspend fun queryPerAppStorage(packageName: String): AppStorageInfo? = withContext(Dispatchers.IO) {
+        if (!hasUsageStatsPermission()) return@withContext null
+        runCatching {
+            val ssm = appContext.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+            val stats = ssm.queryStatsForPackage(
+                StorageManager.UUID_DEFAULT,
+                packageName,
+                Process.myUserHandle()
+            )
+            val appB = stats.appBytes
+            val dataB = stats.dataBytes
+            val cacheB = stats.cacheBytes
+            AppStorageInfo(
+                appBytes = appB,
+                dataBytes = dataB,
+                cacheBytes = cacheB,
+                totalBytes = appB + dataB + cacheB
+            )
+        }.getOrNull()
     }
 
     fun getCachedIcon(packageName: String): Bitmap? = iconCache.get(packageName)

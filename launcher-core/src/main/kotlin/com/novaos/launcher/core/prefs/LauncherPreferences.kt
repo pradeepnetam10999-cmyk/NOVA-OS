@@ -35,7 +35,9 @@ class LauncherPreferences(context: Context) {
             drawerColumns = next.drawerColumns.coerceIn(3, 6),
             iconSizeDp = next.iconSizeDp.coerceIn(40, 68),
             glassOpacity = next.glassOpacity.coerceIn(0.25f, 0.95f),
-            dockMaxIcons = next.dockMaxIcons.coerceIn(3, 5)
+            dockMaxIcons = next.dockMaxIcons.coerceIn(3, 5),
+            appTransitionDurationMs = next.appTransitionDurationMs.coerceIn(0, 1500),
+            wallpaperPresetIndex = next.wallpaperPresetIndex.coerceIn(0, 5)
         )
         _config.value = sanitized
         persist(sanitized)
@@ -174,7 +176,8 @@ class LauncherPreferences(context: Context) {
             showHomeLabels = prefs.getBoolean(KEY_SHOW_HOME_LABELS, true),
             glassOpacity = prefs.getFloat(KEY_GLASS_OPACITY, 0.72f),
             wallpaperUri = prefs.getString(KEY_WALLPAPER_URI, null)?.takeIf { it.isNotBlank() },
-            wallpaperPresetIndex = prefs.getInt(KEY_WALLPAPER_PRESET, 0),
+            wallpaperPresetIndex = prefs.getInt(KEY_WALLPAPER_PRESET, 0).coerceIn(0, 5),
+            appTransitionDurationMs = prefs.getInt(KEY_APP_TRANSITION_MS, 1000).coerceIn(0, 1500),
             homeColumns = prefs.getInt(KEY_HOME_COLS, 4),
             homeRows = prefs.getInt(KEY_HOME_ROWS, 5),
             clockStyle = enumByName(prefs.getString(KEY_CLOCK_STYLE, null), ClockStyle.MINIMAL_24H),
@@ -214,6 +217,7 @@ class LauncherPreferences(context: Context) {
             .putFloat(KEY_GLASS_OPACITY, cfg.glassOpacity)
             .putString(KEY_WALLPAPER_URI, cfg.wallpaperUri.orEmpty())
             .putInt(KEY_WALLPAPER_PRESET, cfg.wallpaperPresetIndex)
+            .putInt(KEY_APP_TRANSITION_MS, cfg.appTransitionDurationMs)
             .putInt(KEY_HOME_COLS, cfg.homeColumns)
             .putInt(KEY_HOME_ROWS, cfg.homeRows)
             .putString(KEY_CLOCK_STYLE, cfg.clockStyle.name)
@@ -264,6 +268,7 @@ class LauncherPreferences(context: Context) {
         private const val KEY_GLASS_OPACITY = "glass_opacity"
         private const val KEY_WALLPAPER_URI = "wallpaper_uri"
         private const val KEY_WALLPAPER_PRESET = "wallpaper_preset"
+        private const val KEY_APP_TRANSITION_MS = "app_transition_ms"
         private const val KEY_HOME_COLS = "home_cols"
         private const val KEY_HOME_ROWS = "home_rows"
         private const val KEY_CLOCK_STYLE = "clock_style"

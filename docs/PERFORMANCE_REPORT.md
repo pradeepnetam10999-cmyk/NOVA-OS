@@ -8,8 +8,8 @@ Generated: 2026-12-31
 
 | Artifact | Path | Size | Notes |
 |---|---|---|---|
-| **Debug APK** | `app/build/outputs/apk/debug/app-debug.apk` | **8.7 MB** | Unminified, debuggable (`com.novaos.launcher.debug`) |
-| **Release APK (R8)** | `app/build/outputs/apk/release/app-release.apk` | **1.2 MB** | R8 minified, resource-shrunk, `classes.dex` = 2.18 MB uncompressed, 67 zip entries, Baseline Profile included (`assets/dexopt/baseline.prof`) |
+| **Debug APK** | `app/build/outputs/apk/debug/app-debug.apk` | **8.8 MB** | Unminified, debuggable (`com.novaos.launcher.debug`, `v1.2.0`) |
+| **Release APK (R8)** | `app/build/outputs/apk/release/app-release.apk` | **1.3 MB** | R8 minified, resource-shrunk, `v1.2.0` (`versionCode=3`), 4× `1000 ms` transition XMLs + Baseline Profile included |
 
 ### Native Libraries in Release APK
 - `lib/arm64-v8a/libandroidx.graphics.path.so` (10,096 bytes)
@@ -18,11 +18,12 @@ Generated: 2026-12-31
 - `lib/x86_64/libandroidx.graphics.path.so` (10,760 bytes)
 
 ### Android Manifest & Signature Verification (`aapt2` + `apksigner`)
-- Package: `com.novaos.launcher`, `versionCode=1`, `versionName=1.0.0`, `minSdkVersion=26`, `targetSdkVersion=35`, `compileSdkVersion=35`
+- Package: `com.novaos.launcher`, `versionCode=3`, `versionName=1.2.0`, `minSdkVersion=26`, `targetSdkVersion=35`, `compileSdkVersion=35`
 - Home Launcher intent filters verified: `CATEGORY_HOME`, `CATEGORY_DEFAULT`, `CATEGORY_LAUNCHER`
-- Permissions verified: `QUERY_ALL_PACKAGES`, `REQUEST_INSTALL_PACKAGES`, `PACKAGE_USAGE_STATS`, `EXPAND_STATUS_BAR`
+- Permissions verified: `QUERY_ALL_PACKAGES`, `REQUEST_INSTALL_PACKAGES`, `PACKAGE_USAGE_STATS`
+- Services verified: `com.novaos.launcher.NovaMaintenanceJobService` (`android.permission.BIND_JOB_SERVICE`)
 - `androidx.core.content.FileProvider` verified for Android Package Installer handoff
-- APK signature verified with `apksigner verify --print-certs` (signed with local Android Debug key for immediate sideload testing; replace with a release keystore for production distribution).
+- 4 transition XML resources (`nova_app_open_enter/exit.xml`, `nova_app_close_enter/exit.xml`, `duration="1000"`) verified packaged in `res/`.
 
 ---
 
@@ -30,15 +31,17 @@ Generated: 2026-12-31
 
 | Module | Test Suite | Tests | Passed | Failures | Time |
 |---|---|---:|---:|---:|---:|
-| `:launcher-core` | `NovaFormatTest` | 3 | 3 | 0 | 0.021 s |
-| `:virtual-memory-manager` | `VirtualSwapStoreTest` | 2 | 2 | 0 | 0.044 s |
-| `:virtual-storage-manager` | `VirtualStorageHeaderTest` | 1 | 1 | 0 | 0.009 s |
-| **Total** | | **6** | **6** | **0** | **0.074 s** |
+| `:launcher-core` | `LauncherConfigTest` | 1 | 1 | 0 | 0.033 s |
+| `:launcher-core` | `NovaFormatTest` | 3 | 3 | 0 | 0.028 s |
+| `:virtual-memory-manager` | `VirtualSwapStoreTest` | 3 | 3 | 0 | 0.041 s |
+| `:virtual-storage-manager` | `VirtualStorageHeaderTest` | 2 | 2 | 0 | 0.075 s |
+| **Total** | | **9** | **9** | **0** | **0.177 s** |
 
 Verified behaviors:
+- Default `LauncherConfig` contract: `showOnlyImportedApps=true`, `appTransitionDurationMs=1000`, `rootAccessEnabled=false` (`LauncherConfigTest`).
 - Byte, percentage, and GHz/MHz formatting & clamping (`NovaFormatTest`).
-- Real `Deflater`/`Inflater` round-trip integrity, compression gain (`diskBytes < logicalBytes`), LRU eviction enforcing storage cap, and full reclamation (`VirtualSwapStoreTest`).
-- 36-byte `.nvd` sparse virtual disk header magic (`NOVAVDSK`), version, metadata fields, and CRC32 integrity checksum (`VirtualStorageHeaderTest`).
+- Real `Deflater`/`Inflater` round-trip integrity, compression gain, LRU eviction, restart key recovery, and hit/miss/eviction metrics (`VirtualSwapStoreTest`).
+- 36-byte `.nvd` sparse virtual disk header magic (`NOVAVDSK`), CRC32 checksum, payload block write/read round-trip, and 1-byte corruption rejection (`VirtualStorageHeaderTest`).
 
 ---
 

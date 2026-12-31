@@ -99,6 +99,7 @@ data class LauncherConfig(
     val glassOpacity: Float = 0.72f,
     val wallpaperUri: String? = null,
     val wallpaperPresetIndex: Int = 0,
+    val appTransitionDurationMs: Int = 1000,
 
     // Home Screen
     val homeColumns: Int = 4,

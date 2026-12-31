@@ -222,8 +222,8 @@ private fun SettingsHubPage(
             }
         }
 
-        SectionHeader("Interface")
-        SettingNavRow(NovaIcons.Palette, "Appearance", "AMOLED theme, accents, wallpaper & icon style", accent) {
+        SectionHeader("Launcher Settings")
+        SettingNavRow(NovaIcons.Palette, "Appearance", "1s animations, 6 wallpapers, AMOLED & icon style", accent) {
             onNavigate(SettingsPage.APPEARANCE)
         }
         SettingNavRow(NovaIcons.Home, "Home Screen", "Grid, clock, weather placeholder, dock & gestures", accent) {
@@ -233,8 +233,7 @@ private fun SettingsHubPage(
             onNavigate(SettingsPage.APP_DRAWER)
         }
 
-        Spacer(Modifier.height(6.dp))
-        SectionHeader("Virtual Hardware Engine")
+        SectionHeader("OS & Virtual Hardware Settings")
         SettingNavRow(
             NovaIcons.Memory, "Virtual RAM Manager",
             "Target ${config.vramTargetGb} GB storage-backed swap · real RAM telemetry",
@@ -246,8 +245,8 @@ private fun SettingsHubPage(
             accent, badge = "GFX"
         ) { onNavigate(SettingsPage.GPU_MANAGER) }
         SettingNavRow(
-            NovaIcons.Storage, "Storage Manager",
-            "Disk telemetry, cache cleanup & .nvd virtual disks",
+            NovaIcons.Storage, "Virtual Storage (ROM)",
+            "Disk telemetry, cache cleanup & .nvd block engine",
             accent, badge = "VFS"
         ) { onNavigate(SettingsPage.STORAGE_MANAGER) }
         SettingNavRow(
@@ -257,11 +256,11 @@ private fun SettingsHubPage(
         ) { onNavigate(SettingsPage.PERFORMANCE_MONITOR) }
 
         Spacer(Modifier.height(6.dp))
-        SectionHeader("System")
-        SettingNavRow(NovaIcons.Apps, "Application Manager", "Installed apps, APK import & PackageInstaller", accent) {
+        SectionHeader("OS System & Security")
+        SettingNavRow(NovaIcons.Apps, "App & Root Manager", "Imported APKs, PackageInstaller & real root check", accent) {
             onNavigate(SettingsPage.APP_MANAGER)
         }
-        SettingNavRow(NovaIcons.Info, "About NOVA OS", "Architecture, Tier A/B/C roadmap & build info", accent) {
+        SettingNavRow(NovaIcons.Info, "About NOVA OS", "Architecture, Tier A/B/C roadmap & AOSP guide", accent) {
             onNavigate(SettingsPage.ABOUT)
         }
         Spacer(Modifier.height(24.dp))
@@ -276,6 +275,16 @@ private fun AppearancePage(
     onPickWallpaper: () -> Unit,
     onClearWallpaper: () -> Unit
 ) {
+    val context = LocalContext.current
+    val wallpaperPresets = listOf(
+        Triple("Nebula", Color(0xFF05070C), accent),
+        Triple("Obsidian", Color(0xFF040508), Color(0xFF475569)),
+        Triple("Horizon", Color(0xFF06131E), Color(0xFF00E5FF)),
+        Triple("Cyber", Color(0xFF0E081B), Color(0xFF7C4DFF)),
+        Triple("Aurora", Color(0xFF041A16), Color(0xFF26F5C4)),
+        Triple("Deep Space", Color(0xFF0A0614), Color(0xFFFF7043))
+    )
+
     Column(
         Modifier
             .fillMaxSize()
@@ -316,6 +325,23 @@ private fun AppearancePage(
         }
 
         GlassCard {
+            Text("App Opening & Closing Animation", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NovaPalette.TextPrimary)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Current: ${if (config.appTransitionDurationMs == 0) "Off" else "${"%.1f".format(config.appTransitionDurationMs / 1000f)} sec"} smooth launch & return transition",
+                fontSize = 12.sp,
+                color = NovaPalette.TextSecondary
+            )
+            Spacer(Modifier.height(10.dp))
+            val durations = listOf(0, 300, 600, 1000)
+            ChipSelectorRow(
+                items = listOf("Off", "0.3s", "0.6s", "1.0s"),
+                selectedIndex = durations.indexOf(config.appTransitionDurationMs).let { if (it >= 0) it else 3 },
+                accent = accent
+            ) { idx -> preferences.update { it.copy(appTransitionDurationMs = durations[idx]) } }
+        }
+
+        GlassCard {
             Text("Accent Palette", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NovaPalette.TextPrimary)
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -351,23 +377,52 @@ private fun AppearancePage(
         }
 
         GlassCard {
-            Text("Custom Wallpaper", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NovaPalette.TextPrimary)
+            Text("Wallpaper Studio", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NovaPalette.TextPrimary)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (config.wallpaperUri != null) "Custom image active" else "Procedural NOVA Aurora preset #${config.wallpaperPresetIndex + 1}",
+                if (config.wallpaperUri != null) "Custom gallery image active"
+                else "Preset active: ${wallpaperPresets.getOrElse(config.wallpaperPresetIndex) { wallpaperPresets[0] }.first}",
                 fontSize = 12.sp,
                 color = NovaPalette.TextSecondary
             )
             Spacer(Modifier.height(10.dp))
-            ChipSelectorRow(
-                items = listOf("Nebula", "Obsidian", "Horizon", "Cyber"),
-                selectedIndex = config.wallpaperPresetIndex.coerceIn(0, 3),
-                accent = accent
-            ) { idx -> preferences.update { it.copy(wallpaperPresetIndex = idx, wallpaperUri = null) } }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("Pick Image", accent = accent, modifier = Modifier.weight(1f), onClick = onPickWallpaper)
-                PillButton("Use Preset", accent = accent, filled = false, modifier = Modifier.weight(1f), onClick = onClearWallpaper)
+            // 2 rows x 3 live gradient preview cards
+            wallpaperPresets.chunked(3).forEachIndexed { rowIdx, rowItems ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowItems.forEachIndexed { colIdx, (name, base, glow) ->
+                        val presetIdx = rowIdx * 3 + colIdx
+                        val selected = config.wallpaperUri == null && config.wallpaperPresetIndex == presetIdx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(68.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.linearGradient(listOf(glow.copy(alpha = 0.55f), base)))
+                                .border(if (selected) 2.dp else 1.dp, if (selected) accent else NovaPalette.Border, RoundedCornerShape(14.dp))
+                                .clickable { preferences.update { it.copy(wallpaperPresetIndex = presetIdx, wallpaperUri = null) } }
+                                .padding(8.dp),
+                            contentAlignment = Alignment.BottomStart
+                        ) {
+                            Text(name, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Gallery Image", accent = accent, modifier = Modifier.weight(1f), onClick = onPickWallpaper)
+                PillButton("System Picker", accent = accent, filled = false, modifier = Modifier.weight(1f)) {
+                    runCatching {
+                        val intent = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Set System Wallpaper")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                }
+            }
+            if (config.wallpaperUri != null) {
+                Spacer(Modifier.height(8.dp))
+                PillButton("Revert to Preset", accent = NovaPalette.TextPrimary, filled = false, modifier = Modifier.fillMaxWidth(), onClick = onClearWallpaper)
             }
         }
         Spacer(Modifier.height(24.dp))

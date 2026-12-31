@@ -20,13 +20,18 @@ Lightweight, futuristic Android Home Launcher written in Kotlin & Jetpack Compos
 - [Architecture & Tier A/B/C Roadmap](docs/ARCHITECTURE.md)
 - [Installation & Setup Guide](docs/INSTALLATION.md)
 - [Build, Verification & Performance Report](docs/PERFORMANCE_REPORT.md)
+- [Custom AOSP & Kernel Integration Blueprint (Tier B/C)](docs/AOSP_INTEGRATION.md)
 
 ## Prebuilt APK
-- **Release APK v1.1.0 (R8-minified, 1.3 MB):**
-  - Browse file: [`releases/NOVA-OS-v1.1.0-release.apk`](releases/NOVA-OS-v1.1.0-release.apk)
-  - Direct download: [Download NOVA-OS-v1.1.0-release.apk](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/raw/main/releases/NOVA-OS-v1.1.0-release.apk)
-  - Release notes: [GitHub Release v1.1.0](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/releases/tag/v1.1.0)
+- **Release APK v1.2.0 (R8-minified, 1.3 MB):**
+  - Browse file: [`releases/NOVA-OS-v1.2.0-release.apk`](releases/NOVA-OS-v1.2.0-release.apk)
+  - Direct download: [Download NOVA-OS-v1.2.0-release.apk](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/raw/main/releases/NOVA-OS-v1.2.0-release.apk)
+  - Release notes: [GitHub Release v1.2.0](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/releases/tag/v1.2.0)
 
-### What's New in v1.1.0
-- **Imported-Only Launcher Mode (default ON):** Home Screen, Dock, App Drawer, Search, and Recent Strip show only APKs imported via NOVA OS (toggleable in Settings → App Drawer / Application Manager).
-- **Real Root Access Control (ON/OFF):** Detects genuine `su`, Magisk, KernelSU, and APatch environments and verifies via `su -c id` without simulating or faking root on non-rooted devices.
+### What's New in v1.2.0
+- **1-Second App Open & Close Animations:** Smooth GPU-composited `1000 ms` launch overlay + return settle animation + matching Android XML activity transitions (configurable `Off / 0.3s / 0.6s / 1.0s` in Appearance).
+- **Wallpaper Studio:** 6 live gradient wallpaper presets, Gallery Image picker, System Wallpaper chooser, and Quick Actions shortcut.
+- **Separated Launcher vs. OS Settings:** Clean hub split into **Launcher Settings**, **OS & Virtual Hardware Settings**, and **OS System & Security**.
+- **Storage-Backed Swap & `.nvd` Block Engine:** Real icon spill/restore through `VirtualSwapStore` (with hit/miss/eviction metrics and restart key-recovery fix), read-only `LinuxProcZramBridge`, and real `.nvd` block R/W + CRC32 verification (`Test R/W`).
+- **Per-App Storage Stats & Maintenance JobService:** Real `StorageStatsManager` sizes (when Usage Access is granted) + idle/charging-only `NovaMaintenanceJobService` via `JobScheduler`.
+- **Imported-Only Default & Real Root Check:** Continues showing only imported APKs by default, with real `su`/Magisk/KernelSU/APatch verification (zero fake root).

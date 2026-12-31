@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -116,10 +117,12 @@ fun NovaLauncherRoot(
     preferences: LauncherPreferences,
     appManager: NovaAppManager,
     perfMonitor: PerformanceMonitor,
+    resumePulse: Int = 0,
     onPickWallpaper: () -> Unit,
     onClearWallpaper: () -> Unit,
     onPickApkFile: () -> Unit,
-    onRequestDefaultHome: () -> Unit
+    onRequestDefaultHome: () -> Unit,
+    onAppLaunched: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val config by preferences.config.collectAsState()
@@ -130,9 +133,42 @@ fun NovaLauncherRoot(
     var settingsInitialPage by remember { mutableStateOf(SettingsPage.HUB) }
     var drawerFocusSearch by remember { mutableStateOf(false) }
     var selectedAppMenu by remember { mutableStateOf<InstalledApp?>(null) }
+    var launchingApp by remember { mutableStateOf<InstalledApp?>(null) }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val scope = rememberCoroutineScope()
+
+    // Smooth closing/return animation when coming back to NOVA OS from an app.
+    val returnScale = remember { androidx.compose.animation.core.Animatable(1f) }
+    val returnAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(resumePulse) {
+        if (resumePulse > 0) {
+            val dur = config.appTransitionDurationMs
+            if (dur > 0) {
+                returnScale.snapTo(1.12f)
+                returnAlpha.snapTo(0.32f)
+                val spec = androidx.compose.animation.core.tween<Float>(
+                    durationMillis = dur,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                )
+                launch { returnScale.animateTo(1f, spec) }
+                launch { returnAlpha.animateTo(1f, spec) }
+            }
+        }
+    }
+
+    fun launchWithAnimation(app: InstalledApp, closeDrawer: Boolean = false) {
+        val dur = config.appTransitionDurationMs
+        if (dur <= 0) {
+            appManager.launchApp(app)
+            onAppLaunched()
+            if (closeDrawer) overlay = LauncherOverlay.NONE
+            return
+        }
+        if (launchingApp != null) return
+        launchingApp = app
+        if (closeDrawer) overlay = LauncherOverlay.NONE
+    }
 
     fun openSettings(page: SettingsPage = SettingsPage.HUB) {
         settingsInitialPage = page
@@ -161,7 +197,11 @@ fun NovaLauncherRoot(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .androidxGraphicsScaleAlpha(returnScale.value, returnAlpha.value)
+    ) {
         // 1. Wallpaper background layer
         NovaWallpaperLayer(
             wallpaperUri = config.wallpaperUri,
@@ -196,7 +236,7 @@ fun NovaLauncherRoot(
                     onOpenSettings = { openSettings(it) },
                     onPickApkFile = onPickApkFile,
                     onGesture = ::executeGesture,
-                    onLaunchApp = { appManager.launchApp(it) },
+                    onLaunchApp = { launchWithAnimation(it) },
                     onAppLongPress = { selectedAppMenu = it }
                 )
             } else {
@@ -256,8 +296,7 @@ fun NovaLauncherRoot(
                 autoFocusHint = drawerFocusSearch,
                 onPickApkFile = onPickApkFile,
                 onLaunchApp = { app ->
-                    appManager.launchApp(app)
-                    if (config.autoCloseDrawerOnLaunch) overlay = LauncherOverlay.NONE
+                    launchWithAnimation(app, closeDrawer = config.autoCloseDrawerOnLaunch)
                 },
                 onAppLongPress = { selectedAppMenu = it },
                 onOpenSettings = { openSettings(SettingsPage.APP_DRAWER) },
@@ -307,11 +346,11 @@ fun NovaLauncherRoot(
                 app = app,
                 config = config,
                 accent = accent,
+                appManager = appManager,
                 onDismiss = { selectedAppMenu = null },
                 onLaunch = {
                     selectedAppMenu = null
-                    appManager.launchApp(app)
-                    if (config.autoCloseDrawerOnLaunch) overlay = LauncherOverlay.NONE
+                    launchWithAnimation(app, closeDrawer = config.autoCloseDrawerOnLaunch)
                 },
                 onToggleHome = {
                     preferences.toggleHomePin(app.packageName)
@@ -334,6 +373,108 @@ fun NovaLauncherRoot(
                     appManager.uninstallApp(app.packageName)
                 }
             )
+        }
+
+        // 7. Smooth 1-second (configurable) App Opening Transition Overlay
+        launchingApp?.let { app ->
+            AppLaunchTransitionOverlay(
+                app = app,
+                accent = accent,
+                durationMs = config.appTransitionDurationMs,
+                appManager = appManager,
+                onCommitLaunch = {
+                    val ok = appManager.launchApp(app)
+                    if (ok) onAppLaunched()
+                },
+                onFinished = {
+                    launchingApp = null
+                }
+            )
+        }
+    }
+}
+
+private fun Modifier.androidxGraphicsScaleAlpha(scale: Float, alpha: Float): Modifier =
+    this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+        this.alpha = alpha
+    }
+
+@Composable
+private fun AppLaunchTransitionOverlay(
+    app: InstalledApp,
+    accent: Color,
+    durationMs: Int,
+    appManager: NovaAppManager,
+    onCommitLaunch: () -> Unit,
+    onFinished: () -> Unit
+) {
+    val progress = remember(app.packageName) { androidx.compose.animation.core.Animatable(0f) }
+    val iconBitmap by produceState<Bitmap?>(initialValue = appManager.getCachedIcon(app.packageName), app.packageName) {
+        if (value == null) value = appManager.loadIconBitmap(app.packageName, 160)
+    }
+
+    LaunchedEffect(app.packageName, durationMs) {
+        val safeDur = durationMs.coerceIn(150, 1500)
+        try {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = safeDur,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                )
+            )
+            onCommitLaunch()
+        } finally {
+            onFinished()
+        }
+    }
+
+    val p = progress.value
+    val backdropAlpha = (p * 1.1f).coerceIn(0f, 0.94f)
+    val iconScale = 0.85f + (p * 0.72f)
+    val ringScale = 0.7f + (p * 2.1f)
+    val ringAlpha = ((1f - p) * 0.75f).coerceIn(0f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NovaPalette.BgAmoled.copy(alpha = backdropAlpha)),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(120.dp)
+                .androidxGraphicsScaleAlpha(ringScale, ringAlpha)
+                .clip(CircleShape)
+                .border(2.5.dp, accent, CircleShape)
+        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.androidxGraphicsScaleAlpha(iconScale, (0.35f + p * 0.65f).coerceIn(0f, 1f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(NovaPalette.SurfaceElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                if (iconBitmap != null) {
+                    Image(
+                        bitmap = iconBitmap!!.asImageBitmap(),
+                        contentDescription = app.label,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(app.label.take(1).uppercase(), fontSize = 28.sp, fontWeight = FontWeight.Black, color = accent)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(app.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = NovaPalette.TextPrimary)
+            Spacer(Modifier.height(3.dp))
+            Text("Launching via Android Runtime…", fontSize = 10.5.sp, color = accent)
         }
     }
 }
@@ -365,26 +506,40 @@ private fun NovaWallpaperLayer(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
     } else {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseTop = when (presetIndex % 4) {
+            val idx = presetIndex.coerceIn(0, 5)
+            val baseTop = when (idx) {
                 1 -> if (amoledDark) Color(0xFF040508) else Color(0xFF0D1117)
                 2 -> Color(0xFF06131E)
                 3 -> Color(0xFF0E081B)
+                4 -> Color(0xFF041A16)
+                5 -> Color(0xFF0A0614)
                 else -> if (amoledDark) Color(0xFF05070C) else Color(0xFF0B1120)
             }
-            val baseBottom = when (presetIndex % 4) {
+            val baseBottom = when (idx) {
                 1 -> Color(0xFF0B0F17)
                 2 -> Color(0xFF03080F)
                 3 -> Color(0xFF05070D)
+                4 -> Color(0xFF040A12)
+                5 -> Color(0xFF020307)
                 else -> Color(0xFF070B14)
             }
             drawRect(Brush.verticalGradient(listOf(baseTop, baseBottom)))
 
-            // Minimal soft radial nebula glow
-            val glow1 = when (presetIndex % 4) {
-                1 -> Color(0xFF334155).copy(alpha = 0.22f)
-                2 -> Color(0xFF00E5FF).copy(alpha = 0.16f)
-                3 -> Color(0xFF7C4DFF).copy(alpha = 0.22f)
-                else -> accent.copy(alpha = 0.18f)
+            val glow1 = when (idx) {
+                1 -> Color(0xFF334155).copy(alpha = 0.24f)
+                2 -> Color(0xFF00E5FF).copy(alpha = 0.20f)
+                3 -> Color(0xFF7C4DFF).copy(alpha = 0.24f)
+                4 -> Color(0xFF26F5C4).copy(alpha = 0.20f)
+                5 -> Color(0xFFFF7043).copy(alpha = 0.16f)
+                else -> accent.copy(alpha = 0.20f)
+            }
+            val glow2 = when (idx) {
+                1 -> Color(0xFF475569).copy(alpha = 0.12f)
+                2 -> Color(0xFF4FC3F7).copy(alpha = 0.14f)
+                3 -> Color(0xFF00E5FF).copy(alpha = 0.14f)
+                4 -> Color(0xFF00B8D4).copy(alpha = 0.15f)
+                5 -> Color(0xFF7C4DFF).copy(alpha = 0.22f)
+                else -> Color(0xFF7C4DFF).copy(alpha = 0.14f)
             }
             drawCircle(
                 brush = Brush.radialGradient(
@@ -397,7 +552,7 @@ private fun NovaWallpaperLayer(
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF7C4DFF).copy(alpha = 0.12f), Color.Transparent),
+                    colors = listOf(glow2, Color.Transparent),
                     center = Offset(size.width * 0.85f, size.height * 0.72f),
                     radius = size.width * 0.75f
                 ),
@@ -1149,7 +1304,8 @@ private fun NovaQuickActionsSheet(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Import APK", accent = NovaPalette.TierA, filled = false, modifier = Modifier.weight(1f), onClick = onPickApk)
-                PillButton("NOVA Settings", accent = accent, modifier = Modifier.weight(1f)) { onOpenSettings(SettingsPage.HUB) }
+                PillButton("Wallpaper", accent = accent, filled = false, modifier = Modifier.weight(1f)) { onOpenSettings(SettingsPage.APPEARANCE) }
+                PillButton("Settings", accent = accent, modifier = Modifier.weight(1f)) { onOpenSettings(SettingsPage.HUB) }
             }
         }
     }
@@ -1161,6 +1317,7 @@ private fun AppActionDialog(
     app: InstalledApp,
     config: LauncherConfig,
     accent: Color,
+    appManager: NovaAppManager,
     onDismiss: () -> Unit,
     onLaunch: () -> Unit,
     onToggleHome: () -> Unit,
@@ -1172,6 +1329,9 @@ private fun AppActionDialog(
     val isPinnedHome = app.packageName in config.pinnedHomePackages
     val isPinnedDock = app.packageName in config.dockPackages
     val isHidden = app.packageName in config.hiddenPackages
+    val storageInfo by produceState<com.novaos.appmanager.AppStorageInfo?>(initialValue = null, app.packageName) {
+        value = appManager.queryPerAppStorage(app.packageName)
+    }
 
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Column(
@@ -1185,6 +1345,13 @@ private fun AppActionDialog(
         ) {
             Text(app.label, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = NovaPalette.TextPrimary)
             Text("${app.packageName} · v${app.versionName}", fontSize = 11.sp, color = NovaPalette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                storageInfo?.let { st ->
+                    "Storage: APK ${NovaFormat.formatBytes(st.appBytes)} · Data ${NovaFormat.formatBytes(st.dataBytes)} · Cache ${NovaFormat.formatBytes(st.cacheBytes)}"
+                } ?: "Storage stats: Grant Usage Access in Settings → OS & System",
+                fontSize = 10.5.sp,
+                color = if (storageInfo != null) NovaPalette.TierA else NovaPalette.TextSecondary
+            )
             Spacer(Modifier.height(4.dp))
             PillButton("Launch App", accent = accent, modifier = Modifier.fillMaxWidth(), onClick = onLaunch)
             PillButton(if (isPinnedHome) "Remove from Home" else "Pin to Home", accent = accent, filled = false, modifier = Modifier.fillMaxWidth(), onClick = onToggleHome)

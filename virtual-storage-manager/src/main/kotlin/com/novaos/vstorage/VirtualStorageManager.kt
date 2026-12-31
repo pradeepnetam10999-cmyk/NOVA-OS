@@ -42,6 +42,15 @@ data class StorageBenchmarkResult(
     val verified: Boolean
 )
 
+data class DiskIntegrityReport(
+    val fileName: String,
+    val headerValid: Boolean,
+    val hasPayloadBlock: Boolean,
+    val payloadBytes: Int,
+    val payloadCrcValid: Boolean,
+    val payloadCrcHex: String
+)
+
 /**
  * Manages real device storage stats, app cache cleanup, and NOVA OS sparse virtual disk containers.
  * Virtual disk files are real container images ready for future AOSP loopback/FUSE mounting.
@@ -207,6 +216,28 @@ class VirtualStorageManager(context: Context) {
         }.getOrNull()
     }
 
+    fun writeDiskPayload(fileName: String, payload: ByteArray): Result<DiskIntegrityReport> {
+        return runCatching {
+            val file = File(diskDir, File(fileName).name)
+            if (!file.exists()) error("Virtual disk not found: $fileName")
+            writePayloadBlock(file, payload)
+            verifyDiskIntegrity(file.name) ?: error("Failed to verify written payload block")
+        }
+    }
+
+    fun readDiskPayload(fileName: String): ByteArray? {
+        val file = File(diskDir, File(fileName).name)
+        if (!file.exists()) return null
+        return readPayloadBlock(file)
+    }
+
+    fun verifyDiskIntegrity(fileName: String): DiskIntegrityReport? {
+        val file = File(diskDir, File(fileName).name)
+        if (!file.exists()) return null
+        val meta = inspectVirtualDisk(file) ?: return null
+        return verifyPayloadBlock(file, meta.headerMagicValid)
+    }
+
     private fun dirSize(dir: File?): Long {
         if (dir == null || !dir.exists()) return 0L
         var total = 0L
@@ -226,8 +257,10 @@ class VirtualStorageManager(context: Context) {
 
     companion object {
         private val MAGIC_BYTES = "NOVAVDSK".toByteArray(Charsets.US_ASCII)
+        private val BLOCK_MAGIC = "NBLK".toByteArray(Charsets.US_ASCII)
         private const val FORMAT_VERSION = 1
         private const val HEADER_SIZE = 36
+        private const val BLOCK_META_SIZE = 16 // 4 magic + 4 len + 8 crc32
 
         fun buildHeader(capMb: Int, blockSizeKb: Int, createdAtMs: Long): ByteArray {
             val bb = ByteBuffer.allocate(HEADER_SIZE)
@@ -240,6 +273,78 @@ class VirtualStorageManager(context: Context) {
             crc.update(bb.array(), 0, HEADER_SIZE - 8)
             bb.putLong(crc.value)
             return bb.array()
+        }
+
+        fun writePayloadBlock(file: File, payload: ByteArray) {
+            val crc = CRC32().apply { update(payload) }.value
+            val meta = ByteBuffer.allocate(BLOCK_META_SIZE).apply {
+                put(BLOCK_MAGIC)
+                putInt(payload.size)
+                putLong(crc)
+            }.array()
+            RandomAccessFile(file, "rw").use { raf ->
+                if (raf.length() < HEADER_SIZE) error("Invalid .nvd header")
+                raf.seek(HEADER_SIZE.toLong())
+                raf.write(meta)
+                raf.write(payload)
+            }
+        }
+
+        fun readPayloadBlock(file: File): ByteArray? = runCatching {
+            RandomAccessFile(file, "r").use { raf ->
+                if (raf.length() < HEADER_SIZE + BLOCK_META_SIZE) return null
+                raf.seek(HEADER_SIZE.toLong())
+                val meta = ByteArray(BLOCK_META_SIZE)
+                raf.readFully(meta)
+                val bb = ByteBuffer.wrap(meta)
+                val magic = ByteArray(4)
+                bb.get(magic)
+                if (!magic.contentEquals(BLOCK_MAGIC)) return null
+                val len = bb.int
+                val storedCrc = bb.long
+                if (len < 0 || HEADER_SIZE + BLOCK_META_SIZE + len.toLong() > raf.length()) return null
+                val data = ByteArray(len)
+                raf.readFully(data)
+                val actualCrc = CRC32().apply { update(data) }.value
+                if (actualCrc == storedCrc) data else null
+            }
+        }.getOrNull()
+
+        fun verifyPayloadBlock(file: File, headerValid: Boolean): DiskIntegrityReport {
+            return runCatching {
+                RandomAccessFile(file, "r").use { raf ->
+                    if (raf.length() < HEADER_SIZE + BLOCK_META_SIZE) {
+                        return DiskIntegrityReport(file.name, headerValid, false, 0, false, "NONE")
+                    }
+                    raf.seek(HEADER_SIZE.toLong())
+                    val meta = ByteArray(BLOCK_META_SIZE)
+                    raf.readFully(meta)
+                    val bb = ByteBuffer.wrap(meta)
+                    val magic = ByteArray(4)
+                    bb.get(magic)
+                    if (!magic.contentEquals(BLOCK_MAGIC)) {
+                        return DiskIntegrityReport(file.name, headerValid, false, 0, false, "NONE")
+                    }
+                    val len = bb.int
+                    val storedCrc = bb.long
+                    if (len < 0 || HEADER_SIZE + BLOCK_META_SIZE + len.toLong() > raf.length()) {
+                        return DiskIntegrityReport(file.name, headerValid, true, len.coerceAtLeast(0), false, "TRUNC")
+                    }
+                    val data = ByteArray(len)
+                    raf.readFully(data)
+                    val actualCrc = CRC32().apply { update(data) }.value
+                    DiskIntegrityReport(
+                        fileName = file.name,
+                        headerValid = headerValid,
+                        hasPayloadBlock = true,
+                        payloadBytes = len,
+                        payloadCrcValid = actualCrc == storedCrc,
+                        payloadCrcHex = storedCrc.toString(16).uppercase().padStart(8, '0')
+                    )
+                }
+            }.getOrElse {
+                DiskIntegrityReport(file.name, headerValid, false, 0, false, "ERR")
+            }
         }
     }
 }

@@ -28,4 +28,34 @@ class VirtualStorageHeaderTest {
         assertEquals(crc.value, storedCrc)
         assertTrue(storedCrc != 0L)
     }
+
+    @Test
+    fun payloadBlock_roundTripsAndDetectsCorruption() {
+        val temp = java.io.File.createTempFile("nova_vdisk_test", ".nvd")
+        try {
+            val header = VirtualStorageManager.buildHeader(capMb = 64, blockSizeKb = 64, createdAtMs = 1234L)
+            temp.writeBytes(header)
+            val payload = "NOVA_ROM_BLOCK_PAYLOAD_DATA_987654".toByteArray()
+            VirtualStorageManager.writePayloadBlock(temp, payload)
+
+            val readBack = VirtualStorageManager.readPayloadBlock(temp)
+            assertEquals(String(payload), readBack?.let { String(it) })
+
+            val okReport = VirtualStorageManager.verifyPayloadBlock(temp, headerValid = true)
+            assertTrue(okReport.hasPayloadBlock)
+            assertTrue(okReport.payloadCrcValid)
+
+            // Flip 1 byte in the payload region to verify CRC32 corruption detection.
+            val all = temp.readBytes()
+            all[all.lastIndex] = (all[all.lastIndex].toInt() xor 0xFF).toByte()
+            temp.writeBytes(all)
+
+            assertEquals(null, VirtualStorageManager.readPayloadBlock(temp))
+            val badReport = VirtualStorageManager.verifyPayloadBlock(temp, headerValid = true)
+            assertTrue(badReport.hasPayloadBlock)
+            assertTrue(!badReport.payloadCrcValid)
+        } finally {
+            temp.delete()
+        }
+    }
 }

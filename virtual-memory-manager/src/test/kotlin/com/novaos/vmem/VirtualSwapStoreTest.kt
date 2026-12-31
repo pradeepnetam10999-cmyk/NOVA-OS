@@ -50,4 +50,27 @@ class VirtualSwapStoreTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun restart_restoresSegmentKeysAndTracksHitMissStats() {
+        val tempDir = Files.createTempDirectory("nova_swap_restart").toFile()
+        try {
+            val payload = "NOVA_ICON_BYTES_123456".toByteArray()
+            val store1 = VirtualSwapStore(tempDir)
+            store1.writeSegment("icon_com.example.app", payload, compress = true, maxCapBytes = 1024 * 1024L)
+
+            val store2 = VirtualSwapStore(tempDir)
+            assertEquals(1, store2.segmentCount())
+            val restored = store2.readSegment("icon_com.example.app")
+            assertNotNull("Restarted store must restore segment by original key", restored)
+            assertArrayEquals(payload, restored)
+            assertNull(store2.readSegment("missing_key"))
+
+            val stats = store2.stats()
+            assertEquals(1L, stats.hits)
+            assertEquals(1L, stats.misses)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

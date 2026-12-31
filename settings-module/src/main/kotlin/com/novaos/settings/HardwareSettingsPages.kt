@@ -131,8 +131,9 @@ internal fun VirtualRamPage(
                 accent = NovaPalette.TierB
             )
             Spacer(Modifier.height(8.dp))
+            val swapStats = perfMonitor.memoryManager.swapStore.stats()
             Text(
-                "${mem.swapSegmentCount} active segments · Compression ratio: ${"%.2f".format(mem.lastCompressionRatio)}x",
+                "${mem.swapSegmentCount} active segments · Compression: ${"%.2f".format(mem.lastCompressionRatio)}x · Hits ${swapStats.hits} / Miss ${swapStats.misses} / Evict ${swapStats.evictions}",
                 fontSize = 11.5.sp,
                 color = NovaPalette.TextSecondary
             )
@@ -365,11 +366,26 @@ internal fun StorageManagerPage(
                 Text("No virtual disk containers created yet.", fontSize = 12.sp, color = NovaPalette.TextSecondary)
             } else {
                 disks.forEach { disk ->
-                    VirtualDiskRow(disk, accent) {
-                        perfMonitor.storageManager.deleteVirtualDisk(disk.fileName)
-                        disks = perfMonitor.storageManager.listVirtualDisks()
-                        perfMonitor.refreshNow()
-                    }
+                    VirtualDiskRow(
+                        disk = disk,
+                        accent = accent,
+                        onVerify = {
+                            val testPayload = "NOVA_OS_BLOCK_TEST_${System.currentTimeMillis()}".toByteArray()
+                            val res = perfMonitor.storageManager.writeDiskPayload(disk.fileName, testPayload)
+                            res.onSuccess { rep ->
+                                statusMsg = "Verified ${rep.fileName}: Header=${rep.headerValid}, Block=${rep.payloadBytes}B, CRC=${rep.payloadCrcHex} (${if (rep.payloadCrcValid) "OK" else "ERR"})"
+                            }.onFailure { err ->
+                                statusMsg = "Verify failed: ${err.message}"
+                            }
+                            disks = perfMonitor.storageManager.listVirtualDisks()
+                            perfMonitor.refreshNow()
+                        },
+                        onDelete = {
+                            perfMonitor.storageManager.deleteVirtualDisk(disk.fileName)
+                            disks = perfMonitor.storageManager.listVirtualDisks()
+                            perfMonitor.refreshNow()
+                        }
+                    )
                     Spacer(Modifier.height(6.dp))
                 }
             }
@@ -381,7 +397,12 @@ internal fun StorageManagerPage(
 }
 
 @Composable
-private fun VirtualDiskRow(disk: VirtualDiskMeta, accent: Color, onDelete: () -> Unit) {
+private fun VirtualDiskRow(
+    disk: VirtualDiskMeta,
+    accent: Color,
+    onVerify: () -> Unit,
+    onDelete: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -399,6 +420,9 @@ private fun VirtualDiskRow(disk: VirtualDiskMeta, accent: Color, onDelete: () ->
                 color = if (disk.headerMagicValid) NovaPalette.TierA else NovaPalette.Danger
             )
         }
+        Spacer(Modifier.width(6.dp))
+        PillButton("Test R/W", accent = accent, filled = false, onClick = onVerify)
+        Spacer(Modifier.width(6.dp))
         Box(
             modifier = Modifier
                 .size(32.dp)

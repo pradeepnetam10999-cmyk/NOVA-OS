@@ -22,6 +22,8 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var container: NovaContainer
+    private val resumePulse = androidx.compose.runtime.mutableIntStateOf(0)
+    private var wasPaused = false
 
     private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -101,6 +103,7 @@ class MainActivity : ComponentActivity() {
                     preferences = container.preferences,
                     appManager = container.appManager,
                     perfMonitor = container.performanceMonitor,
+                    resumePulse = resumePulse.intValue,
                     onPickWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
                     onClearWallpaper = {
                         container.preferences.update { it.copy(wallpaperUri = null) }
@@ -114,6 +117,18 @@ class MainActivity : ComponentActivity() {
                         }.onFailure {
                             Toast.makeText(this, "Open Android Settings → Default Apps → Home", Toast.LENGTH_LONG).show()
                         }
+                    },
+                    onAppLaunched = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            overrideActivityTransition(
+                                OVERRIDE_TRANSITION_OPEN,
+                                R.anim.nova_app_open_enter,
+                                R.anim.nova_app_open_exit
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            overridePendingTransition(R.anim.nova_app_open_enter, R.anim.nova_app_open_exit)
+                        }
                     }
                 )
             }
@@ -124,6 +139,29 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         container.gpuManager.startFrameMonitoring()
         container.performanceMonitor.startForegroundSampling(lifecycleScope, intervalMs = 1500L)
+    }
+
+    override fun onPause() {
+        wasPaused = true
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (wasPaused) {
+            wasPaused = false
+            resumePulse.intValue += 1
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(
+                    OVERRIDE_TRANSITION_CLOSE,
+                    R.anim.nova_app_close_enter,
+                    R.anim.nova_app_close_exit
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(R.anim.nova_app_close_enter, R.anim.nova_app_close_exit)
+            }
+        }
     }
 
     override fun onStop() {

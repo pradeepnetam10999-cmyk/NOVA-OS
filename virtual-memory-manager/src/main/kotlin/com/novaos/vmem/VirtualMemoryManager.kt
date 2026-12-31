@@ -62,6 +62,39 @@ interface KernelZramBridge {
     fun queryZramStats(): Map<String, Long>
 }
 
+/**
+ * Read-only Linux kernel zram / /proc/swaps probe used when SELinux permits inspection.
+ * Writing/configuring zram still requires Tier C kernel/init privileges.
+ */
+class LinuxProcZramBridge : KernelZramBridge {
+    private val zramDir = File("/sys/block/zram0")
+
+    override val isAvailable: Boolean
+        get() = runCatching {
+            File("/proc/swaps").canRead() || (zramDir.exists() && zramDir.canRead())
+        }.getOrDefault(false)
+
+    override val backendName: String
+        get() = if (isAvailable) {
+            "Read-Only Linux zram/procfs Probe (Write requires Tier C AOSP/Kernel)"
+        } else {
+            "Restricted by SELinux (Requires Tier C Kernel / init access)"
+        }
+
+    override fun queryZramStats(): Map<String, Long> {
+        val map = LinkedHashMap<String, Long>()
+        listOf("disksize", "orig_data_size", "compr_data_size", "mem_used_total").forEach { node ->
+            runCatching {
+                val f = File(zramDir, node)
+                if (f.canRead()) {
+                    f.readText().trim().toLongOrNull()?.let { map[node] = it }
+                }
+            }
+        }
+        return map
+    }
+}
+
 class UnprivilegedZramBridge : KernelZramBridge {
     override val isAvailable: Boolean = false
     override val backendName: String = "Unavailable (Requires Tier C Kernel / init access)"
@@ -75,6 +108,9 @@ class UnprivilegedZramBridge : KernelZramBridge {
 class VirtualSwapStore(private val swapDir: File) {
     private val indexLock = Any()
     private val segments = LinkedHashMap<String, SwapSegmentMeta>(16, 0.75f, true)
+    private var hitCount: Long = 0L
+    private var missCount: Long = 0L
+    private var evictionCount: Long = 0L
 
     data class SwapSegmentMeta(
         val id: String,
@@ -83,6 +119,15 @@ class VirtualSwapStore(private val swapDir: File) {
         val diskBytes: Long,
         val compressed: Boolean,
         val updatedAtMs: Long
+    )
+
+    data class SwapStoreStats(
+        val segmentCount: Int,
+        val diskBytes: Long,
+        val logicalBytes: Long,
+        val hits: Long,
+        val misses: Long,
+        val evictions: Long
     )
 
     init {
@@ -95,13 +140,17 @@ class VirtualSwapStore(private val swapDir: File) {
             segments.clear()
             swapDir.listFiles()?.forEach { file ->
                 if (file.isFile && file.name.endsWith(".nswap")) {
-                    val key = file.name.removeSuffix(".nswap")
+                    val compressed = file.name.endsWith("_c_.nswap")
+                    val key = file.name
+                        .removeSuffix("_c_.nswap")
+                        .removeSuffix("_u_.nswap")
+                        .removeSuffix(".nswap")
                     segments[key] = SwapSegmentMeta(
                         id = key,
                         fileName = file.name,
                         logicalBytes = file.length(), // conservative estimate on restart
                         diskBytes = file.length(),
-                        compressed = file.name.contains("_c_"),
+                        compressed = compressed,
                         updatedAtMs = file.lastModified()
                     )
                 }
@@ -115,7 +164,7 @@ class VirtualSwapStore(private val swapDir: File) {
         compress: Boolean,
         maxCapBytes: Long
     ): SwapSegmentMeta {
-        val safeId = id.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
+        val safeId = sanitizeId(id)
         val payload = if (compress) deflate(data) else data
         val fileName = if (compress) "${safeId}_c_.nswap" else "${safeId}_u_.nswap"
         val target = File(swapDir, fileName)
@@ -139,12 +188,69 @@ class VirtualSwapStore(private val swapDir: File) {
     }
 
     fun readSegment(id: String): ByteArray? {
-        val safeId = id.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
-        val meta = synchronized(indexLock) { segments[safeId] } ?: return null
+        val safeId = sanitizeId(id)
+        val meta = synchronized(indexLock) {
+            val found = segments[safeId]
+            if (found == null) missCount++ else hitCount++
+            found
+        } ?: return null
         val file = File(swapDir, meta.fileName)
-        if (!file.exists()) return null
-        val raw = file.readBytes()
-        return if (meta.compressed) inflate(raw) else raw
+        if (!file.exists()) {
+            synchronized(indexLock) {
+                segments.remove(safeId)
+                missCount++
+            }
+            return null
+        }
+        val raw = runCatching { file.readBytes() }.getOrNull() ?: return null
+        return runCatching { if (meta.compressed) inflate(raw) else raw }.getOrNull()
+    }
+
+    fun removeSegment(id: String): Long {
+        val safeId = sanitizeId(id)
+        synchronized(indexLock) {
+            val meta = segments.remove(safeId) ?: return 0L
+            val file = File(swapDir, meta.fileName)
+            val size = if (file.exists()) file.length() else 0L
+            file.delete()
+            return size
+        }
+    }
+
+    fun listSegments(): List<SwapSegmentMeta> = synchronized(indexLock) {
+        segments.values.sortedByDescending { it.updatedAtMs }
+    }
+
+    fun stats(): SwapStoreStats = synchronized(indexLock) {
+        SwapStoreStats(
+            segmentCount = segments.size,
+            diskBytes = segments.values.sumOf { it.diskBytes },
+            logicalBytes = segments.values.sumOf { it.logicalBytes },
+            hits = hitCount,
+            misses = missCount,
+            evictions = evictionCount
+        )
+    }
+
+    fun trimOlderThan(maxAgeMs: Long): Long {
+        val cutoff = System.currentTimeMillis() - maxAgeMs.coerceAtLeast(0L)
+        synchronized(indexLock) {
+            var reclaimed = 0L
+            val iterator = segments.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.value.updatedAtMs < cutoff) {
+                    val file = File(swapDir, entry.value.fileName)
+                    if (file.exists()) {
+                        reclaimed += file.length()
+                        file.delete()
+                    }
+                    evictionCount++
+                    iterator.remove()
+                }
+            }
+            return reclaimed
+        }
     }
 
     fun trimToBytes(targetMaxBytes: Long): Long {
@@ -183,6 +289,9 @@ class VirtualSwapStore(private val swapDir: File) {
         if (logical <= 0L) 1.0f else (disk.toFloat() / logical.toFloat()).coerceIn(0.05f, 1.5f)
     }
 
+    private fun sanitizeId(id: String): String =
+        id.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(56)
+
     private fun evictIfNeededLocked(targetMaxBytes: Long): Long {
         val safeCap = targetMaxBytes.coerceAtLeast(0L)
         var current = segments.values.sumOf { it.diskBytes }
@@ -195,6 +304,7 @@ class VirtualSwapStore(private val swapDir: File) {
             if (file.exists()) file.delete()
             reclaimed += len
             current -= len
+            evictionCount++
             iterator.remove()
         }
         return reclaimed
@@ -243,7 +353,7 @@ class VirtualSwapStore(private val swapDir: File) {
  */
 class VirtualMemoryManager(
     context: Context,
-    private val kernelBridge: KernelZramBridge = UnprivilegedZramBridge()
+    private val kernelBridge: KernelZramBridge = LinuxProcZramBridge()
 ) {
     private val appContext = context.applicationContext
     private val activityManager =

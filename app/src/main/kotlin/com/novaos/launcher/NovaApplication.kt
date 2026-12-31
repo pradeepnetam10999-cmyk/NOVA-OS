@@ -16,11 +16,26 @@ import com.novaos.vstorage.VirtualStorageManager
  */
 class NovaContainer(app: Application) {
     val preferences = LauncherPreferences(app)
-    val appManager = NovaAppManager(app, preferences)
     val memoryManager = VirtualMemoryManager(app)
     val gpuManager = VirtualGpuManager(app)
     val storageManager = VirtualStorageManager(app)
     val cpuManager = CpuResourceManager(app)
+
+    private val iconSwapSink = object : com.novaos.launcher.core.aosp.StorageSwapSink {
+        override fun write(key: String, bytes: ByteArray) {
+            val cfg = preferences.current()
+            val cap = memoryManager.computeEffectiveCapBytes(cfg.vramTargetGb)
+            memoryManager.swapStore.writeSegment(key, bytes, cfg.vramCompressionEnabled, cap)
+        }
+
+        override fun read(key: String): ByteArray? = memoryManager.swapStore.readSegment(key)
+
+        override fun remove(key: String) {
+            memoryManager.swapStore.removeSegment(key)
+        }
+    }
+
+    val appManager = NovaAppManager(app, preferences, swapSink = iconSwapSink)
     val performanceMonitor = PerformanceMonitor(
         preferences = preferences,
         memoryManager = memoryManager,
@@ -38,6 +53,7 @@ class NovaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = NovaContainer(this)
+        NovaMaintenanceJobService.schedulePeriodic(this)
     }
 
     override fun onTrimMemory(level: Int) {
