@@ -21,6 +21,8 @@ Lightweight, futuristic Android Home Launcher written in Kotlin & Jetpack Compos
 - [Installation & Setup Guide](docs/INSTALLATION.md)
 - [Build, Verification & Performance Report](docs/PERFORMANCE_REPORT.md)
 
-## Prebuilt APKs
-- **Release APK (R8-minified, 1.2 MB):** [`releases/NOVA-OS-v1.0.0-release.apk`](releases/NOVA-OS-v1.0.0-release.apk) — also attached under [GitHub Releases (`v1.0.0`)](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/releases/tag/v1.0.0)
-- **Debug APK (8.7 MB):** Available on the [GitHub Releases (`v1.0.0`)](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/releases/tag/v1.0.0) page
+## Prebuilt APK
+- **Release APK (R8-minified, 1.2 MB):**
+  - Browse file: [`releases/NOVA-OS-v1.0.0-release.apk`](releases/NOVA-OS-v1.0.0-release.apk)
+  - Direct download: [Download NOVA-OS-v1.0.0-release.apk](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/raw/main/releases/NOVA-OS-v1.0.0-release.apk)
+  - Release notes: [GitHub Release v1.0.0](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/releases/tag/v1.0.0)
