@@ -492,6 +492,14 @@ private fun AppDrawerPage(
         }
 
         GlassCard {
+            SettingToggleRow(
+                "Show Only Imported Apps",
+                "Hide device apps; show only APKs imported via NOVA OS (${config.importedPackages.size} registered)",
+                config.showOnlyImportedApps,
+                accent
+            ) { v ->
+                preferences.update { it.copy(showOnlyImportedApps = v) }
+            }
             SettingToggleRow("Show Category Filter Bar", "Quick filter chips at top of App Drawer", config.showDrawerCategories, accent) { v ->
                 preferences.update { it.copy(showDrawerCategories = v) }
             }

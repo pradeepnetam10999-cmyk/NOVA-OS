@@ -122,10 +122,15 @@ data class LauncherConfig(
     val showHiddenApps: Boolean = false,
     val autoCloseDrawerOnLaunch: Boolean = true,
     val hiddenPackages: Set<String> = emptySet(),
+    val showOnlyImportedApps: Boolean = true,
+    val importedPackages: Set<String> = emptySet(),
 
     // Virtual Hardware preferences
     val vramTargetGb: Int = 4,
     val vramCompressionEnabled: Boolean = true,
     val renderProfile: RenderProfile = RenderProfile.BALANCED,
-    val backgroundOptimizationEnabled: Boolean = true
+    val backgroundOptimizationEnabled: Boolean = true,
+
+    // Real device root access policy (never grants fake root on non-rooted devices)
+    val rootAccessEnabled: Boolean = false
 )

@@ -515,6 +515,10 @@ internal fun ApplicationManagerPage(
     val apps by appManager.apps.collectAsState()
     val imported by appManager.importedApks.collectAsState()
     val scope = rememberCoroutineScope()
+    var rootStatus by remember(config.rootAccessEnabled) {
+        mutableStateOf(appManager.rootManager.inspectStatus(config.rootAccessEnabled))
+    }
+    var verifyingRoot by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         appManager.refreshImportedApks()
@@ -525,17 +529,26 @@ internal fun ApplicationManagerPage(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         DisclaimerBanner(
-            "Imported APKs are validated (SHA-256 + metadata) and handed off to Android's official Package Installer. A normal launcher cannot run APKs outside Android's ART runtime or isolate their physical RAM."
+            "Imported APKs are validated (SHA-256 + metadata) and handed off to Android's official Package Installer. A normal launcher cannot run APKs outside Android's ART runtime, isolate their physical RAM, or grant root without Magisk/KernelSU."
         )
 
         GlassCard {
-            Text("Launcher Role & Permissions", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NovaPalette.TextPrimary)
+            Text("Launcher Role & Visibility", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NovaPalette.TextPrimary)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Installed", "${apps.size}", "${config.hiddenPackages.size} hidden", accent, Modifier.weight(1f))
+                MetricTile("Imported", "${config.importedPackages.size}", if (config.showOnlyImportedApps) "Only visible" else "All shown", accent, Modifier.weight(1f))
                 MetricTile("Default Home", if (appManager.isDefaultLauncher()) "Active" else "Not Set", "ROLE_HOME", if (appManager.isDefaultLauncher()) NovaPalette.TierA else NovaPalette.TierB, Modifier.weight(1f))
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+            SettingToggleRow(
+                "Show Only Imported Apps",
+                "Hide non-imported device apps from Home & App Drawer",
+                config.showOnlyImportedApps,
+                accent
+            ) { v ->
+                preferences.update { it.copy(showOnlyImportedApps = v) }
+            }
+            Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Set Default Home", accent = accent, modifier = Modifier.weight(1f), onClick = onRequestDefaultHome)
                 PillButton(
@@ -544,6 +557,81 @@ internal fun ApplicationManagerPage(
                     filled = false,
                     modifier = Modifier.weight(1f)
                 ) { appManager.openUsageAccessSettings() }
+            }
+        }
+
+        GlassCard {
+            Text("Root Access Control (Real Check)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NovaPalette.TextPrimary)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                rootStatus.statusLabel,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = when {
+                    rootStatus.verifiedUidZero && config.rootAccessEnabled -> NovaPalette.TierA
+                    rootStatus.isDeviceRooted -> NovaPalette.TierB
+                    else -> NovaPalette.Danger
+                }
+            )
+            Spacer(Modifier.height(6.dp))
+            SettingToggleRow(
+                "Root Access Policy (ON / OFF)",
+                if (rootStatus.isDeviceRooted) {
+                    "Allows NOVA OS to request real su/Magisk/KernelSU privileges."
+                } else {
+                    "No su binary found on this device. Turning ON will NOT fake root."
+                },
+                config.rootAccessEnabled,
+                accent
+            ) { enabled ->
+                preferences.update { it.copy(rootAccessEnabled = enabled) }
+                if (enabled) {
+                    verifyingRoot = true
+                    scope.launch {
+                        rootStatus = appManager.rootManager.verifyRootAccess(policyEnabled = true)
+                        verifyingRoot = false
+                    }
+                } else {
+                    rootStatus = appManager.rootManager.inspectStatus(policyEnabled = false)
+                }
+            }
+            Text(
+                "Note: Root permission for other Android apps is controlled by Magisk, KernelSU, or APatch — not by a launcher APK.",
+                fontSize = 11.sp,
+                color = NovaPalette.TextSecondary,
+                lineHeight = 15.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    if (verifyingRoot) "Checking su…" else "Verify Root (su -c id)",
+                    accent = accent,
+                    filled = false,
+                    enabled = !verifyingRoot && config.rootAccessEnabled,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    verifyingRoot = true
+                    scope.launch {
+                        rootStatus = appManager.rootManager.verifyRootAccess(policyEnabled = true)
+                        verifyingRoot = false
+                    }
+                }
+            }
+            if (rootStatus.verificationOutput.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Last check: ${rootStatus.verificationOutput}",
+                    fontSize = 10.5.sp,
+                    color = if (rootStatus.verifiedUidZero) NovaPalette.TierA else NovaPalette.TextSecondary
+                )
+            }
+            if (rootStatus.suBinaryPath != null || rootStatus.rootManagerPackage != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Detected: su=${rootStatus.suBinaryPath ?: "none"} · mgr=${rootStatus.rootManagerPackage ?: "none"}",
+                    fontSize = 10.5.sp,
+                    color = NovaPalette.TextSecondary
+                )
             }
         }
 

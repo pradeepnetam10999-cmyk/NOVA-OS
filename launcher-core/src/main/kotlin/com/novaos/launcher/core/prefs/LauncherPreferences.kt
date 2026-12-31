@@ -100,8 +100,33 @@ class LauncherPreferences(context: Context) {
         }
     }
 
+    fun markImportedPackage(packageName: String) {
+        if (packageName.isBlank() || packageName == "unknown") return
+        update { cfg ->
+            val updatedImported = cfg.importedPackages + packageName
+            val updatedHome = if (packageName !in cfg.pinnedHomePackages && cfg.pinnedHomePackages.size < cfg.homeColumns * cfg.homeRows) {
+                cfg.pinnedHomePackages + packageName
+            } else cfg.pinnedHomePackages
+            cfg.copy(
+                importedPackages = updatedImported,
+                pinnedHomePackages = updatedHome
+            )
+        }
+    }
+
+    fun removeImportedPackage(packageName: String) {
+        update { cfg ->
+            cfg.copy(
+                importedPackages = cfg.importedPackages - packageName,
+                pinnedHomePackages = cfg.pinnedHomePackages - packageName,
+                dockPackages = cfg.dockPackages - packageName
+            )
+        }
+    }
+
     fun seedDefaultsIfEmpty(installedPackages: List<String>) {
         val cfg = _config.value
+        if (cfg.showOnlyImportedApps) return
         if (cfg.dockPackages.isNotEmpty() || cfg.pinnedHomePackages.isNotEmpty()) return
         val dockDefaults = pickPreferred(
             installedPackages,
@@ -169,10 +194,13 @@ class LauncherPreferences(context: Context) {
             showHiddenApps = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
             autoCloseDrawerOnLaunch = prefs.getBoolean(KEY_AUTO_CLOSE_DRAWER, true),
             hiddenPackages = prefs.getStringSet(KEY_HIDDEN_APPS, emptySet())?.toSet().orEmpty(),
+            showOnlyImportedApps = prefs.getBoolean(KEY_ONLY_IMPORTED, true),
+            importedPackages = prefs.getStringSet(KEY_IMPORTED_APPS, emptySet())?.toSet().orEmpty(),
             vramTargetGb = prefs.getInt(KEY_VRAM_TARGET_GB, 4).coerceIn(1, 20),
             vramCompressionEnabled = prefs.getBoolean(KEY_VRAM_COMPRESSION, true),
             renderProfile = enumByName(prefs.getString(KEY_RENDER_PROFILE, null), RenderProfile.BALANCED),
-            backgroundOptimizationEnabled = prefs.getBoolean(KEY_BG_OPT, true)
+            backgroundOptimizationEnabled = prefs.getBoolean(KEY_BG_OPT, true),
+            rootAccessEnabled = prefs.getBoolean(KEY_ROOT_ACCESS, false)
         )
     }
 
@@ -204,11 +232,14 @@ class LauncherPreferences(context: Context) {
             .putBoolean(KEY_DRAWER_CATEGORIES, cfg.showDrawerCategories)
             .putBoolean(KEY_SHOW_HIDDEN, cfg.showHiddenApps)
             .putBoolean(KEY_AUTO_CLOSE_DRAWER, cfg.autoCloseDrawerOnLaunch)
-            .putStringSet(KEY_HIDDEN_APPS, cfg.hiddenPackages)
+            .putStringSet(KEY_HIDDEN_APPS, HashSet(cfg.hiddenPackages))
+            .putBoolean(KEY_ONLY_IMPORTED, cfg.showOnlyImportedApps)
+            .putStringSet(KEY_IMPORTED_APPS, HashSet(cfg.importedPackages))
             .putInt(KEY_VRAM_TARGET_GB, cfg.vramTargetGb)
             .putBoolean(KEY_VRAM_COMPRESSION, cfg.vramCompressionEnabled)
             .putString(KEY_RENDER_PROFILE, cfg.renderProfile.name)
             .putBoolean(KEY_BG_OPT, cfg.backgroundOptimizationEnabled)
+            .putBoolean(KEY_ROOT_ACCESS, cfg.rootAccessEnabled)
             .apply()
     }
 
@@ -252,10 +283,13 @@ class LauncherPreferences(context: Context) {
         private const val KEY_SHOW_HIDDEN = "show_hidden"
         private const val KEY_AUTO_CLOSE_DRAWER = "auto_close_drawer"
         private const val KEY_HIDDEN_APPS = "hidden_apps"
+        private const val KEY_ONLY_IMPORTED = "only_imported_apps"
+        private const val KEY_IMPORTED_APPS = "imported_apps"
         private const val KEY_RECENT_LAUNCHES = "recent_launches"
         private const val KEY_VRAM_TARGET_GB = "vram_target_gb"
         private const val KEY_VRAM_COMPRESSION = "vram_compression"
         private const val KEY_RENDER_PROFILE = "render_profile"
         private const val KEY_BG_OPT = "bg_opt"
+        private const val KEY_ROOT_ACCESS = "root_access_enabled"
     }
 }

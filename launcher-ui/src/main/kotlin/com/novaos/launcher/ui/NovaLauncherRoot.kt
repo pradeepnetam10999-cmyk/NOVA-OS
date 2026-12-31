@@ -176,9 +176,16 @@ fun NovaLauncherRoot(
             modifier = Modifier.fillMaxSize()
         ) { page ->
             if (page == 0) {
+                val visibleApps = remember(apps, config.showOnlyImportedApps, config.importedPackages) {
+                    if (config.showOnlyImportedApps) {
+                        apps.filter { it.packageName in config.importedPackages }
+                    } else {
+                        apps
+                    }
+                }
                 NovaHomeScreen(
                     config = config,
-                    apps = apps,
+                    apps = visibleApps,
                     accent = accent,
                     appManager = appManager,
                     perfMonitor = perfMonitor,
@@ -187,6 +194,7 @@ fun NovaLauncherRoot(
                         overlay = LauncherOverlay.APP_DRAWER
                     },
                     onOpenSettings = { openSettings(it) },
+                    onPickApkFile = onPickApkFile,
                     onGesture = ::executeGesture,
                     onLaunchApp = { appManager.launchApp(it) },
                     onAppLongPress = { selectedAppMenu = it }
@@ -232,13 +240,21 @@ fun NovaLauncherRoot(
             ) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
         ) {
+            val drawerApps = remember(apps, config.showOnlyImportedApps, config.importedPackages) {
+                if (config.showOnlyImportedApps) {
+                    apps.filter { it.packageName in config.importedPackages }
+                } else {
+                    apps
+                }
+            }
             NovaAppDrawerScreen(
                 config = config,
-                apps = apps,
+                apps = drawerApps,
                 accent = accent,
                 preferences = preferences,
                 appManager = appManager,
                 autoFocusHint = drawerFocusSearch,
+                onPickApkFile = onPickApkFile,
                 onLaunchApp = { app ->
                     appManager.launchApp(app)
                     if (config.autoCloseDrawerOnLaunch) overlay = LauncherOverlay.NONE
@@ -401,6 +417,7 @@ private fun NovaHomeScreen(
     perfMonitor: PerformanceMonitor,
     onOpenDrawer: (focusSearch: Boolean) -> Unit,
     onOpenSettings: (SettingsPage) -> Unit,
+    onPickApkFile: () -> Unit,
     onGesture: (GestureAction) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
     onAppLongPress: (InstalledApp) -> Unit
@@ -797,6 +814,7 @@ private fun NovaAppDrawerScreen(
     preferences: LauncherPreferences,
     appManager: NovaAppManager,
     autoFocusHint: Boolean,
+    onPickApkFile: () -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
     onAppLongPress: (InstalledApp) -> Unit,
     onOpenSettings: () -> Unit,
@@ -960,6 +978,29 @@ private fun NovaAppDrawerScreen(
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}"))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(intent)
+                    }
+                }
+            }
+        } else if (filtered.isEmpty() && config.showOnlyImportedApps) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                GlassCard {
+                    Text("No Imported Apps Visible", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NovaPalette.TextPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Non-imported Android apps are hidden. Import an .apk file (it installs through Android's Package Installer) and it will appear here.",
+                        fontSize = 12.sp,
+                        color = NovaPalette.TextSecondary,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("Import APK", accent = accent, modifier = Modifier.weight(1f), onClick = onPickApkFile)
+                        PillButton("Show All Apps", accent = accent, filled = false, modifier = Modifier.weight(1f)) {
+                            preferences.update { it.copy(showOnlyImportedApps = false) }
+                        }
                     }
                 }
             }

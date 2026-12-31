@@ -22,7 +22,11 @@ Lightweight, futuristic Android Home Launcher written in Kotlin & Jetpack Compos
 - [Build, Verification & Performance Report](docs/PERFORMANCE_REPORT.md)
 
 ## Prebuilt APK
-- **Release APK (R8-minified, 1.2 MB):**
-  - Browse file: [`releases/NOVA-OS-v1.0.0-release.apk`](releases/NOVA-OS-v1.0.0-release.apk)
-  - Direct download: [Download NOVA-OS-v1.0.0-release.apk](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/raw/main/releases/NOVA-OS-v1.0.0-release.apk)
-  - Release notes: [GitHub Release v1.0.0](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/releases/tag/v1.0.0)
+- **Release APK v1.1.0 (R8-minified, 1.3 MB):**
+  - Browse file: [`releases/NOVA-OS-v1.1.0-release.apk`](releases/NOVA-OS-v1.1.0-release.apk)
+  - Direct download: [Download NOVA-OS-v1.1.0-release.apk](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/raw/main/releases/NOVA-OS-v1.1.0-release.apk)
+  - Release notes: [GitHub Release v1.1.0](https://github.com/pradeepnetam10999-cmyk/NOVA-OS/releases/tag/v1.1.0)
+
+### What's New in v1.1.0
+- **Imported-Only Launcher Mode (default ON):** Home Screen, Dock, App Drawer, Search, and Recent Strip show only APKs imported via NOVA OS (toggleable in Settings → App Drawer / Application Manager).
+- **Real Root Access Control (ON/OFF):** Detects genuine `su`, Magisk, KernelSU, and APatch environments and verifies via `su -c id` without simulating or faking root on non-rooted devices.

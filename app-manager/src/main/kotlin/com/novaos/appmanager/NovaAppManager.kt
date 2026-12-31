@@ -109,6 +109,7 @@ class NovaAppManager(
     private val pm: PackageManager = appContext.packageManager
     private val launcherApps = appContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     private val importedDir = File(appContext.filesDir, "imported_apks").apply { mkdirs() }
+    val rootManager = RootAccessManager(appContext)
 
     private val _apps = MutableStateFlow<List<InstalledApp>>(emptyList())
     val apps: StateFlow<List<InstalledApp>> = _apps.asStateFlow()
@@ -343,6 +344,9 @@ class NovaAppManager(
 
             val shaShort = digest.digest().take(8).joinToString("") { "%02x".format(it) }
             val info = parseApkFile(target, shaShort)
+            if (info.isValid) {
+                preferences.markImportedPackage(info.packageName)
+            }
             refreshImportedApks()
             info
         }
@@ -359,6 +363,7 @@ class NovaAppManager(
 
     fun installImportedApk(apkInfo: ImportedApkInfo): Boolean {
         if (!apkInfo.isValid || !apkInfo.localFile.exists()) return false
+        preferences.markImportedPackage(apkInfo.packageName)
         if (!canRequestPackageInstalls()) {
             openInstallUnknownAppsSettings()
             return false
